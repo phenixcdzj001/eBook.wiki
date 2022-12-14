@@ -1,0 +1,1467 @@
+# Java单元测试
+
+[TOC]
+
+
+
+## 单元测试基础
+
+### 基础概念
+
+单元测试是对单个的类进行验证。区别于集成测试（关注多个模块交互）、端到端测试（从用户视角出发）。
+
+几个重要概念：
+
+- `SUT`：System Under Test，即被测系统。通常来说就是一个类；
+- `DOC`：Dependency Of Test，即测试依赖。通常来说就是被测类依赖的其他类、系统或配置等。
+
+```mermaid
+classDiagram
+SUT ..> Doc1
+SUT ..> Doc2
+```
+
+Test Double：由Martin Flower提出。通常包含下面几个概念：
+
+- Dummy：占位用的对象或者值。通常对测试不产生任何影响。比如，有个类的构造器需要传入一堆参数，但是调用这个类的实例的方法并不由这些参数决定的时候，就可以传入任意的参数。这些参数就被称为Dummy。通常这些参数是其他对象的实例；
+- Fake：真实的实现通常和外部设施做交互，比如操作数据库、连接网络等。Fake就是为测试场景隔离了外部设施的对象。例如：真实的实现是访问数据库，而fake实现是方位内存中的集合；
+- Stub：俗称的打桩。通常用于基于状态的测试。比如，有一个返回计算结果的方法calculate，可以使用stub替换真实的方法，而返回一个固定值或者根据条件变化的值。这种就是基于状态的测试；
+- Mock：与Stub很类似，区别在于mock是基于交互的测试。通常来说，mock的对象不会返回一个状态，而是只会执行一系列的行为。例如：有个save方法，执行save的时候，会往数据库写记录，然后发送邮件。通常来说，mock可能导致测试失败，而Stub不会。
+
+单元测试分为两种类型：
+
+- 面向状态测试：将被测对象看作黑盒。关注在给定输入下，得到期望的输出结果。这种测试类型，通常使用Assert机制对状态进行判断；
+- 面向交互测试：将被测对象看作白盒。除了关注输入输出，还关注对象内部调用的正确性。如执行了指定流程、使用了期望的参数调用了某个方法等。这种测试类型，通常需要使用Mock框架 ，对被测类中的某些依赖进行打桩。
+
+在真实的开发过程中，软件各个类、模块之间会有分层设计，因此有很多的依赖关系。mock技术就可以用来模拟一些在应用中不容易构造或者比较复杂的对象，从而把测试与测试边界之外的对象隔离开。
+
+### 基本原则
+
+- 单元测试要足够快速。单元测试需要频繁的执行，太慢的测试会阻塞开发流程；
+- 保持测试景深，即一次只测试一个点。同时，测试与测试之间不应该产生依赖，不能因为测试执行的顺序不同而导致运行的结果不同；
+- 单元测试要可重复。每次运行都需要得到同样的结果；
+- 单元测试用例需要能够自验证，测试执行过程不应有人工介入。即需要使用一系列的Assert对结果进行断言。
+- 单元测试需要及时。即不能等到代码开发完成之后再补单元测试。单元测试需要与功能代码同步开发，最有效的方式是在写好功能接口后、实现功能代码前就进行单元测试；
+- 单元测试要保持常绿。在测试失败后，优先需要修复测试用例。
+
+### 总体策略
+
+通常开发人员编写的单元测试分为面向状态的测试和面向交互的测试。对这两种类型的方法，需要采用不同的测试策略：
+
+- **面向状态的测试**：典型的例子是有返回值的方法。需要验证给定的输入（参数）是否能够得到期望的结果（返回值）。常用的手段就是设置方法执行前的状态，然后调用方法，最后对方法的返回值做断言；
+- **面向过程的测试**：典型的例子是返回值为`void`的方法。这种类型的方法无法直接进行测试，只能检查方法执行的**副作用**。常见的副作用：方法要输出的文件等是否正确输出了、方法要操作的对象是否正确操作等。
+
+这两种不同的测试类型也可能不是纯粹的。在实际的代码中，有可能混合使用。比如一个方法对文件进行一系列操作，然后返回`true`或`false`表示操作结果。对于这种混合类型的方法，需要结合两种手段进行测试。当然，这种混合的方法本身也说明了代码实现不太好。这也就是测试驱动开发（TDD）为什么要求先写测试的原因。
+
+在编写测试用例时，被测的方法往往不是独立存在的。对于`DOC`，在设计测试策略时，由于我们只关注测试景深内的点，所以我们需要使用`mock`的方式，将`DOC`进行解耦。通常情况下，使用`Mockito`就能够完成解耦的工作。但是如果出现必须使用`PowerMock`的场景，那么也说明我们的代码实现上存在紧耦合的问题（依赖无法注入）。这种情况下，虽然我们可以使用`PowerMock`对紧耦合的内容进行`mock`或`stub`，但是这会破坏代码的封装性，也会带来测试不稳定的问题。所以，优选是优化代码的实现方式，次选再是进行内部状态、方法的模拟 。
+
+### 命名规范
+
+- 测试类和产品类使用相同的`package`;
+- 测试类名采用产品类+`Test`后缀的方式命名。如`AccountTest`
+- 测试用例采用三段式命名：`被测方法\_should\_[expection]\_when\_[scenario]`。如`withDraw_should_return_0_when_withdraw_all_balance`。
+
+### 编写模板
+
+单元测试的编写，遵从以下范式：
+
+- 初始化测试的状态：包括创建实例、设置实例状态等
+- 对依赖打桩或者mock：包括对依赖进行隔离，将测试设置为确定的状态
+- 执行被测方法
+- 对被测方法执行结果做断言：重要，没有断言的测试是无效的。特别需要注意的是面向过程的方法进行测试时，需要考虑调用`DOC`时的顺序、次数和参数。
+
+## 基础工具和框架
+
+### JUnit4
+
+`JUnit`是一个开源的Java单元测试框架，也是事实上的Java单元测试工具。常见的IDE和构建工具都默认集成了`JUnit`。
+
+#### 用例定义和执行
+
+`JUnit`通过预定义的注解，来控制测试用例的执行顺序。常用的注解如下：
+
+- `@BeforeClass`: 在所有用例执行之前执行一次；
+- `@AfterClass`：在所有用例执行之后执行一次；
+- `@Before`：在每个用例执行之前执行一次；
+- `@After`：在每个用例执行之后执行一次
+- `@Test`：测试用例
+
+使用`@Test`注解标记的方法会被作为测试用例执行。方法的限定词必须是`public void`。
+
+#### 断言
+
+`JUnit4`中有两种断言的方式，一种是传统的方式，另一种是`Matcher`式。一个有效的测试，必须是有断言的。
+
+##### 传统方式
+
+传统方式是使用`org.junit.Assert`类提供的静态方法来做断言。
+
+```java
+1import org.junit.Assert;
+2 
+3Assert.assertEquals(...);
+4Assert.assertNotEquals(...);
+5Assert.assertArrayEquals(...);
+6Assert.assertNull(...);
+7Assert.assertNotNull(...);
+8Assert.assertTrue(...);
+9Assert.assertFalse(...);
+10Assert.assertSame(...);
+11Assert.assertNotSame(...);
+12Assert.assertThrows(...);
+13Assert.fail(...);
+```
+
+##### Matcher式
+
+该方式是`JUnit4`新引入，使用了`org.hamcrest.MatcherAssert.assertThat`来做断言。
+
+要使用`Matcher`式的断言风格，需要引入`hamcrest`相关依赖：
+
+```xml
+1<dependency>
+2  <groupId>org.hamcrest</groupId>
+3  <artifactId>hamcrest-core</artifactId>
+4  <version>1.3</version>
+5  <scope>test</scope>
+6</dependency>
+7<dependency>
+8  <groupId>org.hamcrest</groupId>
+9  <artifactId>hamcrest-library</artifactId>
+10  <version>1.3</version>
+11  <scope>test</scope>
+12</dependency>
+```
+
+常用的断言接口如下：
+
+```java
+1import static org.hamcrest.MatcherAssert.assertThat;
+2 
+3assertThat(T actual, Matcher<? super T> matcher);
+4assertThat(String reason, T actual, Matcher<? super T> matcher);
+5assertThat(String reason, boolean assertion);
+```
+
+这种方式的核心，就在用使用合适的`Matcher`。常见的`Matcher`都定义在`org.hamcrest,CoreMatchers`类中：
+
+| 匹配器                 | 说明                               | 示例                                                |
+| ---------------------- | ---------------------------------- | --------------------------------------------------- |
+| `is`                   | 断言参数等于后面给出的匹配表达式   | `assertThat(5, is(5));`                             |
+| `not`                  | 断言参数不等于后面给出的匹配表达式 | `assertThat(5, not(6));`                            |
+| `equalTo`              | 断言值相等                         | `assertThat(30, equalTo(30));`                      |
+| `equalToIgnoringCase`  | 断言字符串相等忽略大小写           | `assertThat(“Ab”, equalToIgnoringCase(“ab”));`      |
+| `containsString`       | 断言字符串包含某字符串             | `assertThat(“abc”, containsString(“bc”));`          |
+| `startsWith`           | 断言字符串以某字符串开始           | `assertThat(“abc”, startsWith(“a”));`               |
+| `endsWith`             | 断言字符串以某字符串结束           | `assertThat(“abc”, endsWith(“c”));`                 |
+| `nullValue`            | 断言参数的值为null                 | `assertThat(null, nullValue());`                    |
+| `notNullValue`         | 断言参数的值不为null               | `assertThat(“abc”, notNullValue());`                |
+| `greaterThan`          | 断言参数大于                       | `assertThat(4, greaterThan(3));`                    |
+| `lessThan`             | 断言参数小于                       | `assertThat(4, lessThan(6));`                       |
+| `greaterThanOrEqualTo` | 断言参数大于等于                   | `assertThat(4, greaterThanOrEqualTo(3));`           |
+| `lessThanOrEqualTo`    | 断言参数小于等于                   | `assertThat(4, lessThanOrEqualTo(6));`              |
+| `closeTo`              | 断言浮点型数在某一范围内           | `assertThat(4.0, closeTo(2.6, 4.3));`               |
+| `allOf`                | 断言符合所有条件，相当于&&         | `assertThat(4,allOf(greaterThan(3), lessThan(6)));` |
+| `anyOf`                | 断言符合某一条件，相当于或         | `assertThat(4,anyOf(greaterThan(9), lessThan(6)));` |
+| `hasKey`               | 断言Map集合含有此键                | `assertThat(map, hasKey(“key”));`                   |
+| `hasValue`             | 断言Map集合含有此值                | `assertThat(map, hasValue(value));`                 |
+| `hasItem`              | 断言迭代对象含有此元素             | `assertThat(list, hasItem(element));`               |
+
+#### 常见用法
+
+##### 忽略测试
+
+使用`@Ignore()`或`@Ignore(message)`来忽略单个的测试或者整个测试类。被忽略的测试不会执行，但是会在测试结果中显示`ignored`。
+
+通常用于临时忽略掉失败的测试。不建议长期存在。
+
+##### 测试预期异常
+
+使用 `Assert.assertThrows()`方法可以用于抛出异常的测试。
+
+```java
+1// >= JUnit 4.13
+2@Test
+3public void whenExceptionThrown_thenAssertionSucceeds() {
+4    Exception exception = assertThrows(NumberFormatException.class, () -> {Integer.parseInt("la");});
+5    
+6    String expectedMessage = "For input string";
+7    String actualMessage = exception.getMessage();
+8    
+9    assertTrue(actualMessage.contains(expcetedMessage));
+10}
+11 
+12// < JUnit 4.13, 只关注是否抛出异常
+13@Test(expected = NullPointerException.class)
+14public void whenExceptionThrown_thenExpectationSatisfied() {
+15    String test = null;
+16    test.length();
+17}
+18 
+19// < JUnit 4.13, 除了异常类型，还关注其他属性
+20@Rule
+21public ExpectedException exceptionRule = ExpectedException.none();
+22 
+23@Test
+24public void whenExceptionThrown_thenRuleIsApplied() {
+25    // 测试预期异常
+26    exceptionRule.expect(NumberFormatException.class);
+27    exceptionRule.expectMessage("For input string");
+28    
+29    // 被测代码
+30    Integer.parseInt("la");
+31}
+```
+
+##### 参数化测试[DOING]
+
+对于有些测试场景，只有输入值和预期值不同。如果为每一种输入、输出写一个测试用例，略显繁琐。这种情况下，可以使用`JUnit4`新引入的参数化测试方式，来简化用例的编写。
+
+要使用参数化测试，遵循以下步骤：
+
+1. 用`@RunWith(Parameterized.class)`来注解测试类；
+2. 创建一个由`@Parameterized.Parameters`注解的公共静态方法，返回一个对象的集合（数组）来作为测试数据的集合；
+3. 创建测试类的公共构造函数，接受和一行测试数据想等同的内容；
+4. 为每一个测试数据创建一个实例变量；
+5. 用实例变量作为测试数据的来源，创建测试用例。
+
+```java
+1// 被测类
+2public static class Encryption {
+3    /**
+4     * 加密程序，算法是将字符串反转,如 abc 会转为为 cba
+5     */
+6    public static String encryption(String content) {
+7        if (content == null) {
+8            throw new NullPointerException();
+9        }
+10        if (content.length() < 2) {
+11            return content;
+12        }
+13        char[] data = content.toCharArray();
+14        int size = data.length;
+15        for (int i = 0; i < size / 2; i++) {
+16            char c = data[i];
+17            data[i] = data[size - i - 1];
+18            data[size - i - 1] = c;
+19        }
+20        return new String(data);
+21    }
+22}
+23 
+24// 测试类
+25@RunWith(Parameterized.class)
+26public class ParameterizedTest {
+27    String result;
+28    String content;
+29 
+30    // 构造方法
+31    public ParameterizedTest(String content, String result) {
+32        this.content = content;
+33        this.result = result;
+34    }
+35 
+36    // 测试数据生成器
+37    @Parameterized.Parameters
+38    public static Collection primeNumbers() {
+39        return Arrays.asList(new Object[][] {
+40            {"abc", "cba"},
+41            {"1234", "4321"},
+42            {"", ""}
+43        });
+44    }
+45 
+46    @Test
+47    public void test_encryption() {
+48        Assert.assertEquals(Encryption.encryption(content), result);
+49    }
+50}
+```
+
+##### 时间测试
+
+同时使用`@Test()`注解的`timeout`参数，可以校验一个方法的运行耗时是否不超过`timeout`定义的毫秒数。
+
+```java
+1@Test(timeout=1000)
+2public void testTimeout() {
+3    Assert.assertEquals(...);
+4}
+```
+
+##### 测试控制台输出
+
+方案是将控制台输出重定向到内存中。通过比较内存判断是否输出满足要求。
+
+```java
+1// 待测试类
+2public class Welcome {
+3    private String message;
+4 
+5    public Welcome(String message) {
+6        this.message = message;
+7    }
+8 
+9    public void showWelcome() {
+10        System.out.println(message);
+11    }
+12}
+13 
+14// 测试类
+15public class PrintTest {
+16    private PrintStream console = null;
+17    private ByteArrayOutputStream captor = null;
+18 
+19    @Before
+20    public void setUp() {
+21        // 获取ByteArrayOutputStream流
+22        captor = new ByteArrayOutputStream();
+23        // 报存System.out的引用
+24        console = System.out;
+25        // 重定向标准输出到ByteArrayOutputStream
+26        System.setOut(new PrintStream(captor));
+27    }
+28 
+29    @After
+30    public void tearDown() {
+31        System.setOut(console);
+32    }
+33 
+34    @Test
+35    public void test_println() {
+36        String message = "Welcome to test";
+37        Welcome welcome = new Welcome(message);
+38        welcome.showWelcome();
+39        Assert.assertEquals(message, captor.toString().trim());
+40    }
+41}
+```
+
+### Mockito
+
+`Mockito`是一个Java Mock框架。通过声明式的语法，提供了对mock过程的完整控制。Mockito（< 3.4）不支持对private方法、static方法、final方法等的mock。[Mockito为什么不支持mock Private方法](https://github.com/mockito/mockito/wiki/Mockito-And-Private-Methods)。3.4版本之后，支持了对private方法的mock。常用法可以参考[官方文档](https://javadoc.io/static/org.mockito/mockito-core/4.0.0/org/mockito/Mockito.html#16)。
+
+要使用`Mockito`，需要添加以下依赖：
+
+```xml
+1<dependency>
+2  <groupId>org.mockito</groupId>
+3  <artifactId>mockito-all</artifactId>
+4  <version>1.10.19</version>
+5  <scope>test</scope>
+6</dependency>
+```
+
+##### 创建mock
+
+###### 使用Mockito.mock()方法
+
+```java
+1@Test
+2public void test_mock() {
+3    // create mock object, either for interface or concrete class
+4    LinkedList<String> mockedList = Mockito.mock(LinkedList.class);
+5    ......
+6}
+```
+
+###### 使用@Mock注解
+
+```java
+1public class MockTest {
+2    @Mock
+3    List<String> mockedList;
+4 
+5    @Before
+6    public void initMocks() {
+7        //必须,否则注解无效
+8        MockitoAnnotations.initMocks(this);
+9    }
+10 
+11    @Test
+12    public void testMock() throws Exception {
+13        mockedList.add("one");
+14        verify(mockedList).add("one");
+15    }
+16}
+```
+
+##### Stubbing
+
+当待测的方法依赖状态时，可以使用打桩的方式进行依赖去除。通过使用`Mockito`的`when(...).thenXXX`语法，进行桩的设置。
+
+- 对于有返回值的方法，mock会默认返回null、空集合、默认值等；
+- stubbing可以被覆盖，但是请注意覆盖已有的stubbing有可能不是很好；
+- 一旦stubbing被设置，不管调用多少次，方法都会按照stubbing的值进行返回；
+- 当你对同一个方法进行多次stubbing，最后一次stubbing生效。
+
+常用的打桩方式：
+
+###### 多次调用相同Stub返回相同的值
+
+```java
+1/**
+2 * 多次调用同一个stub，返回相同的值
+3 * */
+4@Test
+5public void test_stubbing_fixed_value() {
+6    // create mock object, either for interface or concrete class
+7    LinkedList<String> mockedList = Mockito.mock(LinkedList.class);
+8 
+9    // make stub
+10    Mockito.when(mockedList.get(0)).thenReturn("first");
+11    Mockito.when(mockedList.get(1)).thenThrow(new RuntimeException("expected exception"));
+12 
+13    // call get(0) will return "first"
+14    Assert.assertEquals("first", mockedList.get(0));
+15 
+16    // call get(1) will throw RuntimeException
+17    Exception exception = Assert.assertThrows(RuntimeException.class, () -> mockedList.get(1));
+18    Assert.assertTrue(exception.getMessage().contains("expected exception"));
+19 
+20    // call get(999) will return null since it is not stubbed
+21    Assert.assertNull(mockedList.get(999));
+22 
+23    // Although it is possible to verify a stubbed invocation, it's just redundant usually
+24    // If your code cares what get(0) returns, then something else breaks (often even before verify() gets executed)
+25    // If your code doesn't care what get(0) returns, then it should not be stubbed. Not convinced? See here.
+26    Mockito.verify(mockedList).get(0);
+27}
+```
+
+**注意**：
+
+在设置Stub时，以下两种方式是等价的，可以按习惯使用。
+
+```java
+1Mockito.when(mockedList.get(0)).thenReturn("first");
+2Mockito.doReturn("first").when(mockedList).get(0);
+```
+
+###### 多次调用相同Stub返回不同的值
+
+```java
+1/**
+2 * 多次调用同一个stub，返回不同的值
+3 * */
+4@Test
+5public void test_stubbing_variable_value() {
+6    // create mock object
+7    LinkedList<String> mockedList = Mockito.mock(LinkedList.class);
+8 
+9    // stubbing
+10    Mockito.when(mockedList.size()).thenReturn(10, 20);
+11 
+12    // assertion
+13    Assert.assertEquals(10, mockedList.size());
+14    Assert.assertEquals(20, mockedList.size());
+15    // 后续返回以最后一个stub为准
+16    Assert.assertEquals(20, mockedList.size());
+17    Assert.assertEquals(20, mockedList.size());
+18}
+```
+
+###### 多次调用相同Stub根据不同参数返回不同值
+
+当需要根据不同的调用参数返回不同值的，常用两种方式实现：
+
+- 使用`.thenAnswer()`，实现自定义的`answer()`方法，返回不同值；
+- 使用自定义的`ArgumentMatcher`子类，返回不同值
+
+考虑下面的类实现，根据`ClientProcessor.process()`方法中不同的`id`参数，返回不同的值：
+
+```java
+1// 被测的系统
+2public class Client {
+3    public String get(String id) {
+4        return "";
+5    }
+6}
+7 
+8public class ClientWrapper {
+9    public Client getClient() {
+10        return new Client();
+11    }
+12}
+13 
+14public class ClientProcessor {
+15    public static String process(ClientWrapper wrapper, String id) {
+16        return wrapper.getClient().get(id);
+17    }
+18}
+```
+
+测试实现：
+
+```java
+1/**
+2 * 多次调用同一个stub，根据调用参数返回不同值
+3 * 使用thenAnswer处理不同的返回
+4 * */
+5@Test
+6public void test_stubbing_based_on_args_using_thenAnswer() {
+7    ClientWrapper mockedWrapper = Mockito.mock(ClientWrapper.class);
+8    Client mockedClient = Mockito.mock(Client.class);
+9 
+10    Mockito.when(mockedWrapper.getClient()).thenReturn(mockedClient);
+11    Mockito.when(mockedClient.get(Mockito.anyString())).thenAnswer(new Answer<String>() {
+12        @Override
+13        public String answer(InvocationOnMock invocationOnMock) throws Throwable {
+14            Object[] args = invocationOnMock.getArguments();
+15            String inputId = (String)args[0];
+16            if ("1".equals(inputId)) {
+17                return "100";
+18            } else if ("2".equals(inputId)) {
+19                return "200";
+20            } else {
+21                return "300";
+22            }
+23        }
+24    });
+25 
+26    Assert.assertEquals("100", ClientProcessor.process(mockedWrapper, "1"));
+27    Assert.assertEquals("200", ClientProcessor.process(mockedWrapper, "2"));
+28    Assert.assertEquals("300", ClientProcessor.process(mockedWrapper, "3"));
+29    Assert.assertEquals("300", ClientProcessor.process(mockedWrapper, "999"));
+30}
+1/**
+2 * 多次调用同一个stub，根据调用参数返回不同值
+3 * 方案1：实现自定义的ArgumentMatcher<>, 根据不同参数返回不同值
+4 * */
+5@Test
+6public void test_stubbing_based_on_args_using_ArgumentMatcher() {
+7    ClientWrapper mockedWrapper = Mockito.mock(ClientWrapper.class);
+8    Client mockedClient = Mockito.mock(Client.class);
+9 
+10    Mockito.when(mockedWrapper.getClient()).thenReturn(mockedClient);
+11    // return different value per different args
+12    Mockito.when(mockedClient.get(Mockito.argThat(new IsMatchedId("1")))).thenReturn("100");
+13    Mockito.when(mockedClient.get(Mockito.argThat(new IsMatchedId("2")))).thenReturn("200");
+14 
+15    Assert.assertEquals("100", ClientProcessor.process(mockedWrapper, "1"));
+16    Assert.assertEquals("200", ClientProcessor.process(mockedWrapper, "2"));
+17}
+18 
+19public static class IsMatchedId extends ArgumentMatcher<String> {
+20    private final String inputId;
+21 
+22    public IsMatchedId(String id) {
+23        this.inputId = id;
+24    }
+25 
+26    @Override
+27    public boolean matches(Object o) {
+28        String arg = (String)o;
+29        return arg != null && arg.equals(this.inputId);
+30    }
+31}
+```
+
+###### 多次调用相同Stub执行不同行为
+
+```java
+1/**
+2 * 测试一个stub多次调用行为不同
+3 * */
+4@Test
+5public void test_stubbing_for_different_behavior() {
+6    LinkedList<String> mock = Mockito.mock(LinkedList.class);
+7 
+8    Mockito.when(mock.get(0))
+9        .thenThrow(new RuntimeException("expected exception"))
+10        .thenReturn("element");
+11 
+12    // 第一次调用预期抛出异常
+13    Exception exception = Assert.assertThrows(RuntimeException.class, () -> mock.get(0));
+14 
+15    // 第二次调用预期返回element
+16    Assert.assertEquals("element", mock.get(0));
+17 
+18    // 后续调用都会返回element
+19    Assert.assertEquals("element", mock.get(0));
+20}
+```
+
+###### 为未Stub的方法设置默认返回值
+
+```java
+1/**
+2 * 测试为未Stub的方法设置默认值
+3 * */
+4@Test
+5public void test_setup_default_value_for_stub() {
+6    List<String> listOne = Mockito.mock(ArrayList.class, Mockito.RETURNS_SMART_NULLS);
+7    List<String> listTwo = Mockito.mock(ArrayList.class, new Answer() {
+8        @Override
+9        public Object answer(InvocationOnMock invocationOnMock) throws Throwable {
+10            return null;
+11        }
+12    });
+13}
+```
+
+###### Partial mock
+
+`spy`默认就是可以对部分方法进行打桩的。如果要使用mock，可以利用`thenCallRealMethod()`实现部分打桩。
+
+```java
+1class MyTest {
+2    public static class Stock {
+3        private final double price;
+4        private final int quantity;
+5 
+6        Stock(double price, int quantity) {
+7            this.price = price;
+8            this.quantity = quantity;
+9        }
+10 
+11        public double getPrice() {
+12            return this.price;
+13        }
+14 
+15        public int getQuantity() {
+16            return this.quantity;
+17        }
+18 
+19        public double getValue() {
+20            return getPrice() * getQuantity();
+21        }
+22    }
+23 
+24    /***
+25     * 测试部分mock
+26     */
+27    @Test
+28    public void test_partial_mock() {
+29        Stock mock = Mockito.mock(Stock.class);
+30 
+31        Mockito.when(mock.getPrice()).thenReturn(100.0);
+32        Mockito.when(mock.getQuantity()).thenReturn(200);
+33        Mockito.when(mock.getValue()).thenCallRealMethod();
+34 
+35        Assert.assertEquals(100.0, mock.getPrice(), 0.0001);
+36        Assert.assertEquals(200, mock.getQuantity());
+37        Assert.assertEquals(20000.0, mock.getValue(), 0.0001);
+38    }
+39}
+```
+
+##### 参数匹配
+
+###### 匹配参数
+
+使用`Matcher`匹配参数。可以用在打桩、验证等多个阶段。常用的Matcher在`org.mockito.Matchers`中定义。
+
+```java
+1/**
+2 * 测试Matchers
+3 * */
+4@Test
+5public void test_matcher() {
+6    LinkedList<String> mockedList = Mockito.mock(LinkedList.class);
+7 
+8    Mockito.when(mockedList.get(Matchers.anyInt())).thenReturn("element");
+9 
+10    Assert.assertEquals("element", mockedList.get(0));
+11    Assert.assertEquals("element", mockedList.get(999));
+12 
+13    Mockito.verify(mockedList, Mockito.times(2)).get(Matchers.anyInt());
+14    Mockito.verify(mockedList, Mockito.times(0)).get(Matchers.eq(33));
+15}
+```
+
+> 注意：
+>
+> 如果在调用中使用了参数匹配器，那么就需要都使用匹配器。不能将匹配器和字面值混用。
+
+```java
+1// 正确。都使用了Matchers
+2Mockito.verify(mock).someMethod(Matchers.anyInt(), Matchers.anyString(), Matchers.eq("element"));
+3 
+4// 错误。混用了Matchers和字面值
+5Mockito.verify(mock).someMethod(Matchers.anyInt(), Matchers.anyString(), "element");
+```
+
+###### 捕捉参数
+
+```java
+1/**
+2 * 测试捕获参数
+3 * */
+4@Test
+5public void test_capture_argument() {
+6    List<String> mockedList = Mockito.mock(ArrayList.class);
+7    ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+8 
+9    mockedList.add("one");
+10    
+11    Mockito.verify(mockedList).add(captor.capture());
+12    Assert.assertEquals("one", captor.getValue());
+13}
+```
+
+##### 验证行为
+
+在mock的对象上调用方法，然后使用`Mockito.verify()`验证对方法的调用次数、参数等。
+
+###### 验证调用次数
+
+```java
+1/**
+2 * 测试验证方法调用次数
+3 * */
+4@Test
+5public void test_verify() {
+6    // create mock object
+7    List<String> mockedList = Mockito.mock(List.class);
+8 
+9    // use mocked object
+10    mockedList.add("one");
+11    mockedList.add("two");
+12    mockedList.add("two");
+13    mockedList.clear();
+14 
+15    // 验证 mockedList.add("one") 只调用了一次。默认值会调用一次
+16    Mockito.verify(mockedList).add("one");
+17    Mockito.verify(mockedList, Mockito.times(1)).add("one");
+18    // 验证 mockedList.add("two") 只调用了两次
+19    Mockito.verify(mockedList, Mockito.times(2)).add("two");
+20    // 验证 mockedList.clear() 只调用了一次
+21    Mockito.verify(mockedList, Mockito.times(1)).clear();
+22    // 验证 mockedList.size() 没有被调用
+23    Mockito.verify(mockedList, Mockito.never()).size();
+24    // 验证 mockedList.add("two") 至少调用了一次
+25    Mockito.verify(mockedList, Mockito.atLeast(1)).add("two");
+26    // 验证 mockedList.add("two") 最多调用了两次
+27    Mockito.verify(mockedList, Mockito.atMost(2)).add("two");
+28}
+```
+
+###### 验证调用顺序
+
+使用`Mockito.inOrder()`创建`InOrder`对象。然后验证调用顺序。
+
+```java
+1/**
+2 * 测试单个mock必须按顺序调用
+3 * */
+4@Test
+5public void test_verify_in_order_for_single_mock() {
+6    List<String> mock = Mockito.mock(List.class);
+7 
+8    mock.add("first call");
+9    mock.add("second call");
+10 
+11    // 创建InOrder对象，保存了需要验证调用顺序的mock
+12    InOrder inOrder = Mockito.inOrder(mock);
+13 
+14    // 验证调用。调用的顺序必须按照创建InOrder对象时指定的mock的顺序
+15    inOrder.verify(mock).add(Matchers.eq("first call"));
+16    inOrder.verify(mock).add(Matchers.eq("second call"));
+17}
+18 
+19/**
+20 * 测试多个mock必须按顺序调用
+21 * */
+22@Test
+23public void test_verify_in_order_for_multi_mocks() {
+24    List<String> firstMock = Mockito.mock(List.class);
+25    List<String> secondMock = Mockito.mock(List.class);
+26 
+27    firstMock.add("first call");
+28    secondMock.add("second call");
+29 
+30    // 创建多个InOrder对象，保存了需要验证调用顺序的mock
+31    InOrder inOrder = Mockito.inOrder(firstMock, secondMock);
+32 
+33    // 验证调用。调用的顺序必须按照创建InOrder对象时指定的mock的顺序
+34    inOrder.verify(firstMock).add(Matchers.anyString());
+35    inOrder.verify(secondMock).add(Matchers.anyString());
+36}
+```
+
+###### 验证mock对象没有产生过交互
+
+使用`Mockito.verifyZeroInteractions()`进行验证。
+
+```java
+1/**
+2 * 测试没有交互
+3 * */
+4@Test
+5public void test_no_interaction() {
+6    List<String> firstMock = Mockito.mock(List.class);
+7    List<String> secondMock = Mockito.mock(List.class);
+8 
+9    // 验证没有交互
+10    Mockito.verifyZeroInteractions(firstMock, secondMock);
+11 
+12    firstMock.add("element");
+13    // 测试失败，因为firstMock已经产生了交互
+14    try {
+15        Mockito.verifyZeroInteractions(firstMock, secondMock);
+16        Assert.fail();
+17    } catch (NoInteractionsWanted ignore) {
+18    }
+19}
+```
+
+###### 验证是否还有未验证的交互(不建议用)
+
+```java
+1/**
+2 * 验证是否有未验证的交互
+3 * 注意：不建议使用
+4 * */
+5@Test
+6public void test_finding_redundant_invocations() {
+7    List<String> mock = Mockito.mock(List.class);
+8 
+9    mock.add("one");
+10    mock.add("two");
+11 
+12    Mockito.verify(mock).add("one");
+13    // 验证会失败，因为mock.add("two") 还没有验证
+14    try {
+15        Mockito.verifyNoMoreInteractions(mock);
+16        Assert.fail();
+17    } catch (NoInteractionsWanted ignore) {
+18    }
+19}
+```
+
+##### Spy
+
+###### Spy与Mock的区别
+
+当`Mockito`创建一个`mock`对象时，它是从类的类型中创建，而不是从类的实例中创建。也就是说`mock`对象是一个简单的只带有骨架的空壳的对象实例。同时，我们可以追踪它的所有交互方法。而`spy`对象是对一个对象实例进行的封装。它仍然能够像正常对象实例一样有着正常的行为。唯一不同的是这些行为交互是可以跟踪和配置的。
+
+使用Mock的例子：
+
+```java
+1@Test
+2public void use_mock() {
+3    List<String> mockedList = Mockito.mock(ArrayList.class);
+4    
+5    mockedList.add("one");
+6    Mockito.verify(mockedList).add("one");
+7    
+8    // 只记录了add()交互，但是mock对象的状态并没有发生改变
+9    Assert.assertEquals(0, mockedList.size());
+10}
+```
+
+使用Spy的例子：
+
+```java
+1@Test
+2public void use_spy() {
+3    List<String> spyList = Mockito.spy(new ArrayList<>());
+4    
+5    spyList.add("one");
+6    Mockito.verify(spyList).add("one");
+7    Assert.assertEquals(1, spyList.size());
+8}
+```
+
+###### 创建Spy
+
+有两种方式可以创建Spy：
+
+- 基于对象实例创建
+
+```java
+1@Test
+2public void test_spy() {
+3    List<String> realList = new ArrayList<>();
+4    List<String> spyList = Mockito.spy(realList);
+5    ......
+6}
+```
+
+- 使用注解`@Spy`创建
+
+通常用于测试类的类实例变量存在。
+
+```java
+1class MyTest {
+2    @Spy
+3    List<String> spyList = new ArrayList<>();
+4    
+5    @Test
+6    public void test_1() {
+7        spyList.add("one");
+8        Mockito.verify(spyList).add("one");
+9        Assert.assertEquals(1, spyList.size());
+10    }
+11}
+```
+
+###### 为Spy对象打桩
+
+为Spy对象打桩与普通的打桩有点区别，就是建议使用`Mockito.doXXX().when(XXX).method()`的方式，避免抛出异常。
+
+```java
+1/**
+2 * 测试为Spy对象打桩
+3 * */
+4@Test
+5public void test_spy_for_stubbing() {
+6    List<String> realList = new ArrayList<>();
+7    List<String> spyList = Mockito.spy(realList);
+8 
+9    Assert.assertEquals(0, spyList.size());
+10 
+11    // 打桩
+12    Mockito.doReturn(100).when(spyList).size();
+13    Assert.assertEquals(100, spyList.size());
+14}
+```
+
+###### 联合使用真实对象和Stub
+
+```java
+1/**
+2 * 测试spy使用真实对象和stub
+3 * */
+4@Test
+5public void test_spy() {
+6    List<String> list = new LinkedList<>();
+7    List<String> spy = Mockito.spy(list);
+8 
+9    // stub
+10    Mockito.doReturn(100).when(spy).size();
+11 
+12    // 调用真实方法
+13    spy.add("one");
+14    spy.add("two");
+15 
+16    Assert.assertEquals("one", spy.get(0));
+17    Assert.assertEquals(100, spy.size());
+18 
+19    Mockito.verify(spy).add("one");
+20    Mockito.verify(spy).add("two");
+21 
+22    // 调用 spy.get(11) 会抛出 IndexOutOfBoundsException，改用下面的打桩写法。
+23    // 区别在于第一种写法是先执行spy.get(11)，而第二种写法是先打桩
+24    // Mockito.when(spy.get(11)).thenReturn("dummy");
+25    // Assert.assertEquals("dummy", spy.get(11));
+26 
+27    Mockito.doReturn("foo").when(spy).get(10);
+28    Assert.assertEquals("foo", spy.get(10));
+29}
+```
+
+##### 重置mock
+
+重置mock**不建议**使用，原因是如果需要重置的话，只能说明在一个测试中放了太多的东西。
+
+```java
+1/***
+2 * 测试重置mock
+3 */
+4@Test
+5public void test_reset_mock() {
+6    List<String> mockList = Mockito.mock(ArrayList.class);
+7    Mockito.when(mockList.size()).thenReturn(10);
+8 
+9    mockList.add("one");
+10 
+11    Mockito.verify(mockList).add("one");
+12 
+13    // 重置mock
+14    Mockito.reset(mockList);
+15 
+16    // 重置前的交互都丢失
+17    try {
+18        Mockito.verify(mockList).add("one");
+19        Assert.fail();
+20    } catch (WantedButNotInvoked ignore) {
+21    }
+22}
+```
+
+### PowerMock
+
+#### 基本概念
+
+`PowerMock`和`Mockito`都是提供mock的框架。`PowerMock`在`EsayMock`和`Mockito`的基础上进行了扩展，通过修改类字节码并使用自定义`ClassLoader`加载的方式来实现对以下方法的mock：
+
+- 静态方法
+- 构造函数
+- final类和方法
+- private方法
+- 系统类
+
+通常来说，不需要mock静态方法等。但是在特殊情况下，使用`PowerMock`能更方便的实现mock。`PowerMock`通常是和`Mockito`联合使用，用于覆盖`Mockito`不支持的场景。需要注意的是，如果过多的使用`PowerMock`，可能意味着代码存在设计上的问题。因此，不要滥用`PowerMock`，因为它破坏了类的封装性。
+
+#### 使用准备
+
+要使用`PowerMock`，需要添加以下Maven依赖：
+
+```xml
+1<dependency>
+2    <groupId>org.powermock</groupId>
+3    <artifactId>powermock-module-junit4</artifactId>
+4    <version>1.7.3</version>
+5    <scope>test</scope>
+6</dependency>
+7<dependency>
+8    <groupId>org.powermock</groupId>
+9    <artifactId>powermock-api-mockito</artifactId>
+10    <version>1.7.3</version>
+11    <scope>test</scope>
+12</dependency>
+```
+
+要使用`PowerMock`，需要对测试类做以下调整：
+
+1. 为测试类指定`PowerMock`的测试执行器
+
+   ```java
+   1@RunWith(PowerMockRunner.class)
+   ```
+
+2. 为**测试类或测试方法**添加注解，用于支持对字节码的修改
+
+   ```java
+   1@PrepareForTest({SampleClass.class})
+   ```
+
+   通过`PrepareForTest`注解的类，会在加载时修改其对应的字节码，以便实现对静态方法、final方法、private方法或系统类的替换。
+
+3. 为测试类添加注解，避免`javax`加载报错（可选）
+
+   ```java
+   1@PowerMockIgnore("javax.management.*")
+   ```
+
+注意：当测试类中并没有使用注解`@PrepareForTest`，那么可以不用添加`@RunWith(PowerMockRunner.class)`。反之亦然。
+
+#### 常见用法
+
+以对下面的类进行测试为例，描述`PowerMock`的常用法。
+
+```java
+1/***
+2 * 被测试对象
+3 */
+4public static class ClassUnderTest {
+5    private String name = "";
+6 
+7    private static String KEY = "internal_key";
+8 
+9    public boolean callArgumentInstance(File file) {
+10        return file.exists();
+11    }
+12 
+13    public boolean callInternalInstance(String path) {
+14        File file = new File(path);
+15        return file.exists();
+16    }
+17 
+18    public boolean callFinalClassMethod(ClassDependencyFinal dep) {
+19        return dep.isAlive();
+20    }
+21 
+22    public boolean callFinalMethod(ClassDependency dep) {
+23        return dep.isAlive();
+24    }
+25 
+26    public boolean callStaticMethod() {
+27        return ClassDependency.isExist();
+28    }
+29 
+30    public boolean callPrivateMethod() {
+31        return isExist();
+32    }
+33 
+34    private boolean isExist() {
+35        return false;
+36    }
+37 
+38    public String getName() {
+39        return this.name;
+40    }
+41 
+42    public static String getInternalKey() {
+43        return KEY;
+44    }
+45 
+46    public boolean callJdkPublicMethod(String str) {
+47        return str.isEmpty();
+48    }
+49 
+50    public String callJdkStaticMethod(String str) {
+51        return System.getProperty(str);
+52    }
+53}
+54 
+55/***
+56 * 被测试对象的依赖
+57 */
+58public static class ClassDependency {
+59    public final boolean isAlive() {
+60        return false;
+61    }
+62 
+63    public static boolean isExist() {
+64        return false;
+65    }
+66}
+67 
+68/***
+69 * 被测试对象的依赖
+70 */
+71public static final class ClassDependencyFinal {
+72    public boolean isAlive() {
+73        return false;
+74    }
+75}
+```
+
+##### Mock普通方法
+
+Mock普通方法时，推荐使用`Mockito`。此时，`PowerMock`和`Mockito`的用法是一样的。
+
+```java
+1class MyTest {
+2    @Test
+3    public void test_callArgumentInstance() {
+4        ClassUnderTest underTest = new ClassUnderTest();
+5        
+6        File file = PownerMockito.mock(File.class);        
+7        PowerMockito.when(file.exists()).thenReturn(true);
+8        
+9        Assert.assertTrue(underTest.callArgumentInstance(file));
+10    }
+11}
+```
+
+**注意**：普通Mock不需要添加`@RunWith()`和`@PrepareForTest()`注解。
+
+##### Mock new
+
+```java
+1@RunWith(PowerMockRunner.class)
+2@PrepareForTest({ClassUnderTest.class})
+3@PowerMockIgnore("javax.management.*")
+4public class TestClassUnderTest {
+5    /**
+6     * 测试new
+7     */
+8    @Test
+9    public void test_callInternalInstance() throws Exception {
+10        File mockFile = PowerMockito.mock(File.class);
+11 
+12        ClassUnderTest underTest = new ClassUnderTest();
+13        PowerMockito.whenNew(File.class).withArguments("bbb").thenReturn(mockFile);
+14        PowerMockito.when(mockFile.exists()).thenReturn(true);
+15 
+16        Assert.assertTrue(underTest.callInternalInstance("bbb"));
+17    }
+18}
+```
+
+注意：`@PrepareForTest()`注解内需要加入new出来的对象所属的类。
+
+##### Mock 单例创建
+
+```java
+1@Before
+2public void setUp() throws Exception {
+3    Restful mockSingleton = PowerMockito.mock(Restful.class);
+4    PowerMockito.mockStatic(RestfulFactory.class);
+5    PowerMockito.doReturn(mockSingleton).when(RestfulFactory.class, "getRestInstance");
+6}
+```
+
+##### Mock final类
+
+```java
+1/**
+2 * 测试mock final class
+3 */
+4@Test
+5public void test_mockFinalClass() {
+6    ClassUnderTest underTest = new ClassUnderTest();
+7 
+8    ClassDependencyFinal mockDep = PowerMockito.mock(ClassDependencyFinal.class);
+9    PowerMockito.when(mockDep.isAlive()).thenReturn(true);
+10 
+11    Assert.assertTrue(underTest.callFinalClassMethod(mockDep));
+12    Mockito.verify(mockDep).isAlive();
+13}
+```
+
+##### Mock普通类或final类的final方法
+
+```java
+1/**
+2 * 测试mock final方法
+3 */
+4@Test
+5public void test_callFinalMethod() {
+6    ClassUnderTest underTest = new ClassUnderTest();
+7 
+8    ClassDependency mockDep = PowerMockito.mock(ClassDependency.class);
+9    PowerMockito.when(mockDep.isAlive()).thenReturn(true);
+10 
+11    Assert.assertTrue(underTest.callFinalMethod(mockDep));
+12}
+13 
+14/**
+15 * 另外一种写法
+16 */
+17@Test
+18public void test_callFinalMethod_2() throws Exception {
+19    ClassUnderTest underTest = new ClassUnderTest();
+20 
+21    ClassDependency mockDep = PowerMockito.mock(ClassDependency.class);
+22    // 先设置返回值，再设置调用关系。需要使用字符串的方式填写方法名
+23    PowerMockito.doReturn(true).when(mockDep, "isAlive");
+24 
+25    Assert.assertTrue(underTest.callFinalMethod(mockDep));
+26}
+```
+
+**注意**：当mock普通类的`final`方法时，需要添加`@PrepareForTest()`和`@RunWith()`注解。`@PrepareForTest()`注解里写的类是`final`方法所在的类。
+
+##### Mock普通类的static方法
+
+模板分为以下几步：
+
+1. 使用`PowerMockito.mockStatic(clazz)`对被依赖的保护静态方法的类进行mock。
+
+2. 设置Mock对象的状态
+
+   - 使用`PowerMockito.doNothing()`或`PowerMockito.when(...).doNothing()` mock **void**类型的静态方法；
+   - 使用`PowerMockito.doReturn()` 或`PowerMockito.when(...).doReturn(...)`mock 有返回值类型的静态方法；
+
+3. 执行被测对象的方法；
+
+4. 检查执行结果是否符合预期：
+
+   - 检查被测对象的**状态**是否满足期望；
+
+   - 检查mock对象是否按照期望进行了
+
+     交互
+
+     - 首先使用`PowerMockito.verifyStatic(HadoopFile.class, Mockito.times(1))`，开始一个mock对象状态的检查。这个语句之后直接接mock的静态方法的调用；
+     - 列出需要检查的mock方法调用，和对应的参数。使用`Mockito.eq()`方法可以校验方法是否被指定参数调用。**注意：指定参数时，不能混用`Matcher`（如`Mockito.any()`）和真实值**。
+
+```java
+1/***
+2 * 测试mock普通类的静态方法
+3 */
+4@Test
+5public void test_callStaticMethod() {
+6    ClassUnderTest underTest = new ClassUnderTest();
+7 
+8    PowerMockito.mockStatic(ClassDependency.class);
+9    PowerMockito.when(ClassDependency.isExist()).thenReturn(true);
+10 
+11    Assert.assertTrue(underTest.callStaticMethod());
+12    PowerMockito.verifyStatic(ClassDependency.class, Mockito.times(1));
+13    ClassDependency.isExist();
+14}
+1@Test
+2@PrepareForTest({HadoopFile.class})  // 需要将被mock的类加到方法，也可以加到测试类的注解中
+3public void testA() {
+4    try {
+5        // 构造并设置mock对象的状态 
+6        PowerMockito.mockStatic(HadoopFile.class);
+7        PowerMockito.doNothing().when(HadoopFile.class, "writeAll", Mockito.anyString(), Mockito.anyListOf(JobInfo.class));
+8        PowerMockito.doReturn(false).when(HadoopFile.class, "rename", Mockito.anyString(), Mockito.any());
+9        PowerMockito.doReturn(true).when(HadoopFile.class, "delete", Mockito.anyString(), Mockito.anyBoolean());
+10 
+11        // 执行被测方法
+12        JobPersistUtil.persistJobInfo(hdfsFilePath, contents);
+13 
+14        // 校验被测对象状态和mock的交互情况
+15        PowerMockito.verifyStatic(HadoopFile.class, Mockito.times(1));
+16        HadoopFile.writeAll(Mockito.startsWith(hdfsFilePath), Mockito.eq(contents));
+17 
+18        PowerMockito.verifyStatic(HadoopFile.class, Mockito.times(1));
+19        HadoopFile.rename(Mockito.startsWith(hdfsFilePath), Mockito.eq(hdfsFilePath));
+20 
+21        PowerMockito.verifyStatic(HadoopFile.class, Mockito.times(1));
+22        HadoopFile.delete(Mockito.startsWith(hdfsFilePath), Mockito.eq(false));
+23    } catch (Exception e) {
+24        Assert.fail("failed: " + e.getMessage());
+25    }
+26}
+```
+
+**注意**：
+
+1. 当需要mock静态方法时，必须添加`@PrepareForTest()`和`@RunWith()`注解。注解`@PrepareForTest()`里写入静态方法所在的类；
+
+2. 默认是对类中的所有静态方法都进行mock。如果某些静态方法不想被mock点，需要对不想被mock的方法单独设置
+
+   ```java
+   1// 被测类
+   2public class StaticMethodClass {
+   3    public static int getResult(int errorCode) {
+   4        return 0;
+   5    }
+   6 
+   7    public static String getErrorCode(int errorCode) {
+   8        return "0";
+   9    }
+   10 
+   11    public String getName(int dummy) {
+   12        return "dummy";
+   13    }
+   14}
+   15 
+   16// 测试类
+   17@RunWith(PowerMockRunner.class)
+   18@PrepareForTest({StaticMethodClass.class})
+   19@PowerMockIgnore("javax.management.*")
+   20public class StaticMethodClassTest {
+   21    @Test
+   22    public void test_xxx() {
+   23        PowerMockito.mockStatic(StaticMethodClass.class);
+   24        // 需要mock的方法
+   25        PowerMockito.when(StaticMethodClass.getResult(Matchers.anyInt())).thenReturn(2);
+   26        // 设置不想被mock的static方法
+   27        PowerMockito.when(StaticMethodClass.getErrorCode(Matchers.anyInt())).thenCallRealMethod();
+   28 
+   29        Assert.assertEquals(2, StaticMethodClass.getResult(2));
+   30        Assert.assertEquals("0", StaticMethodClass.getErrorCode(2));
+   31 
+   32        // 实例方法不受影响
+   33        Assert.assertEquals("dummy", new StaticMethodClass().getName(1));
+   34    }
+   35}
+   ```
+
+##### Mock private方法
+
+使用`spy`的方式：
+
+1. 通过`PowerMockito.spy(Object instance)`方法，构造mock对象；
+2. 设置mock对象的状态；
+3. 执行被测方法；
+4. 校验结果：
+   - 使用`Assert`校验状态；
+   - 使用`PownerMockito.verifyPrivate()`方法校验mock对象的交互。
+
+使用`mock`方式，前两步和`spy`方式有区别。推荐使用`spy`的方式，更直观一些。
+
+```java
+1/***
+2 * 测试mock private方法，使用spy
+3 */
+4@Test
+5public void test_callPrivateMethod_2() throws Exception {
+6    ClassUnderTest spy = PowerMockito.spy(new ClassUnderTest());
+7 
+8    PowerMockito.doReturn(true).when(spy, "isExist");
+9 
+10    Assert.assertTrue(spy.callPrivateMethod());
+11    PowerMockito.verifyPrivate(spy, Mockito.times(1)).invoke("isExist");
+12}
+13 
+14/***
+15 * 测试mock private方法，使用mock
+16 */
+17@Test
+18public void test_callPrivateMethod() throws Exception {
+19    ClassUnderTest underTest = PowerMockito.mock(ClassUnderTest.class);
+20 
+21    PowerMockito.when(underTest.callPrivateMethod()).thenCallRealMethod();
+22    PowerMockito.when(underTest, "isExist").thenReturn(true);
+23 
+24    Assert.assertTrue(underTest.callPrivateMethod());
+25    PowerMockito.verifyPrivate(underTest, Mockito.times(1)).invoke("isExist");
+26}
+```
+
+产品中的示例：
+
+```java
+1@Test
+2public void testRefresh() throws Exception {
+3    // 构造并设置mock对象的状态
+4    ClusterInfo spy = PowerMockito.spy(this.clusterInfo);
+5    PowerMockito.doReturn(false).when(spy, "isExisting", Mockito.anyString());
+6    
+7    // 执行被测方法
+8    boolean result = spy.refresh();
+9    
+10    // 校验结果
+11    Assert.assertFalse(result);
+12    PowerMockito.verifyPrivate(spy, Mockito.times(1)).invoke("isExisting", "dummy_path");
+13}
+```
+
+##### Mock普通private属性
+
+使用`PowerMock`提供的`WhiteBox`相关方法，设置类的实例的`private`属性。这种方式破坏了类的封装性，一般不建议直接`mock`内部的状态。
+
+```java
+1/**
+2 * 测试mock普通的private属性
+3 */
+4@Test
+5public void test_mockPrivateAttr() {
+6    ClassUnderTest underTest = new ClassUnderTest();
+7 
+8    Whitebox.setInternalState(underTest, "name", "mock name");
+9 
+10    Assert.assertEquals("mock name", underTest.getName());
+11}
+```
+
+##### Mock静态private属性
+
+使用`PowerMock`提供的`WhiteBox`相关方法，设置类的`private`属性。这种方式破坏了类的封装性，一般不建议直接`mock`内部的状态。
+
+```java
+1/***
+2 * 测试mock static的private属性
+3 */
+4@Test
+5public void test_mockStaticPrivateAttr() {
+6    String mockedInternalKey = "mocked_internal_key";
+7 
+8    Whitebox.setInternalState(ClassUnderTest.class, "KEY", mockedInternalKey);
+9 
+10    Assert.assertEquals(mockedInternalKey, ClassUnderTest.getInternalKey());
+11}
+```
+
+##### Mock JDK的类
+
+不建议直接`Mock` JDK的类。
+
+```java
+1/**
+2 * 测试mock JDK的public 方法
+3 * */
+4@Test
+5public void test_mockJdkPublicMethod() {
+6    ClassUnderTest underTest = new ClassUnderTest();
+7 
+8    String mockString = PowerMockito.mock(String.class);
+9    PowerMockito.when(mockString.isEmpty()).thenReturn(true);
+10 
+11    Assert.assertTrue(underTest.callJdkPublicMethod(mockString));
+12}
+1/***
+2 * 测试mock JDK的static方法
+3 */
+4@Test
+5public void test_mockJdkStaticMethod() {
+6    ClassUnderTest underTest = new ClassUnderTest();
+7    PowerMockito.mockStatic(System.class);
+8    PowerMockito.when(System.getProperty(Matchers.eq("aaa"))).thenReturn("bbb");
+9 
+10    Assert.assertEquals("bbb", underTest.callJdkStaticMethod("aaa"));
+11    PowerMockito.verifyStatic(System.class, Mockito.times(1));
+12    System.getProperty("aaa");
+13}
+```
